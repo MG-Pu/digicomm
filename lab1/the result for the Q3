@@ -1,0 +1,94 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+def nr_pss(N_ID2:int) -> np.ndarray:
+    if N_ID2 not in (0,1,2):
+        raise ValueError("N_ID2 must be 0, 1, or 2")
+
+    s=np.array([0,1,1,0,1,1,1],dtype=np.uint8)
+    c=np.zeros(127,dtype=np.uint8)
+
+    for n in range(7):
+        c[n]=s[n]
+    for n in range(120):
+        c[n+7]=c[n]^c[n+4]
+
+    shift=43*N_ID2
+    d_bin=np.roll(c,-shift)
+
+    d=(1-2*d_bin.astype(np.int8)).astype(np.float32)
+
+    return d
+
+
+def map_pss_to_fft_bins(pss127:np.ndarray, Nfft:int, k_min:int=-63) -> np.ndarray:
+    if len(pss127) != 127:
+        raise ValueError("pss127 must be length 127")
+
+    X=np.zeros(Nfft, dtype=np.complex64)
+
+    for i in range(127):
+        k=k_min+i
+        bin_idx=(k%Nfft)
+        X[bin_idx]=np.complex64(pss127[i])
+
+    return X
+
+
+def pss_time_domain(N_ID2: int, Nfft: int=2048, Ncp: int=144, k_min: int=-63):
+    pss=nr_pss(N_ID2)
+    X=map_pss_to_fft_bins(pss, Nfft, k_min)
+    x_td=np.fft.ifft(X).astype(np.complex64)
+    x_cp=np.concatenate([x_td[-Ncp:], x_td])
+
+    return x_cp
+
+x0=pss_time_domain(0,2048,144,-64)
+x1=pss_time_domain(1,2048,144,-64)
+x2=pss_time_domain(2,2048,144,-64)
+
+fs=61.44e6
+true_i=2
+true_Nf=200
+true_delta_f=0
+
+tx_sig=x2
+
+channel=np.array([1.0+0.0j, 0.5*np.exp(1j*np.pi/4),0.3*np.exp(-1j*np.pi/3)])#三个信道
+rx_multipath=np.convolve(tx_sig, channel, mode='full')
+
+rx_delayed=np.concatenate([np.zeros(true_Nf, dtype=np.complex64), rx_multipath])#前面补0，频偏
+
+n=np.arange(len(rx_delayed))
+freq_offset_vec=np.exp(2j*np.pi*true_delta_f*n/fs)#载波频偏
+rx_shifted=rx_delayed*freq_offset_vec
+
+noise=(np.random.randn(len(rx_shifted))+1j*np.random.randn(len(rx_shifted)))*0.005
+y_recv=(rx_shifted+noise).astype(np.complex64)
+
+print(f"true ID={true_i}, true Nf={true_Nf}, true delta={true_delta_f}Hz")
+
+corr_0=np.abs(np.correlate(y_recv, x0, mode='full'))**2
+corr_1=np.abs(np.correlate(y_recv, x1, mode='full'))**2
+corr_2=np.abs(np.correlate(y_recv, x2, mode='full'))**2
+
+plt.figure(figsize=(10,5))
+plt.plot(corr_0, label='Matched Filter for x0')
+plt.plot(corr_1, label='Matched Filter for x1')
+plt.plot(corr_2, label='Matched Filter for x2')
+plt.title("Matched Filter Outputs (m=0)")
+plt.xlabel("Lag (Sample Index)")
+plt.ylabel("Correlation Power")
+plt.grid(True)
+plt.show()
+
+peaks=[np.max(corr_0), np.max(corr_1), np.max(corr_2)]
+est_i=np.argmax(peaks)#取最大值所在的参数
+print(f"most likely is i={est_i}")
+
+best_corr=[corr_0, corr_1, corr_2][est_i]
+max_idx=np.argmax(best_corr)#取出它的长度，argmax最大值所在的点位(下标)，max是最大值
+
+N_pss=len(x0)
+est_Nf=max_idx-(N_pss-1)#减去就得到N的偏移
+print(f"most likely Nf={est_Nf}")
