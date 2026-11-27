@@ -259,11 +259,13 @@ Y_sss_freq = np.fft.fft(y_sss_time)
 # 假设你之前的 k_min 是 -63 (或者根据你实际代码的 k_min 调整)
 k_min = -64
 rx_sss_127 = np.zeros(127, dtype=np.complex64)
+true_bin_indices = np.zeros(127, dtype=int) # 新增：用来存真实的 X 轴坐标
 
 for i in range(127):
     k = k_min + i
     bin_idx = k % N_fft  # 取模是为了处理负频率索引
     rx_sss_127[i] = Y_sss_freq[bin_idx]
+    true_bin_indices[i] = bin_idx # 保存下来
 
 # 或者用更 Pythonic 的一行写法：
 # rx_sss_127 = Y_sss_freq[(k_min + np.arange(127)) % N_fft]
@@ -271,10 +273,11 @@ for i in range(127):
 # 2. 提取 DTX 区域（SSS 左侧 48~55，右侧 183~191）
 # 注意：这里的 48, 55, 183 是相对于整个 SSB 块的相对索引，所以直接加 k_min
 dtx_indices = np.concatenate([np.arange(48, 56), np.arange(183, 192)])
-dtx_bins = (k_min + dtx_indices) % N_fft
+dtx_bins = (k_min + (dtx_indices-56)) % N_fft
 rx_dtx = Y_sss_freq[dtx_bins]
-
-print(f"SSSS regional average energy: {np.mean(np.abs(rx_sss_127)**2):.4f}")
+print("DTX bins:", dtx_bins)
+print("DTX magnitudes:", np.abs(rx_dtx))
+print(f"SSS regional average energy: {np.mean(np.abs(rx_sss_127)**2):.4f}")
 print(f"DTX regional average energy (noise-only): {np.mean(np.abs(rx_dtx)**2):.4f}")
 
 # --- 至此，已经成功提取出了接收到的 127 点 SSS 频域信号 ---
@@ -283,7 +286,7 @@ print(f"DTX regional average energy (noise-only): {np.mean(np.abs(rx_dtx)**2):.4
 
 plt.figure(figsize=(12, 4))
 plt.plot(np.abs(Y_sss_freq), color='gray', alpha=0.8)
-plt.plot(np.abs(rx_sss_127), 'ro', markersize=2, label='SSS (127 points)')
+plt.plot(true_bin_indices,np.abs(rx_sss_127), 'ro', markersize=2, label='SSS (127 points)')
 plt.title("Frequency Domain Modulus of Entire Symbol 2 (k_min=-64)")
 plt.xlabel("Subcarrier Index (FFT bins)")
 plt.ylabel("Magnitude")
